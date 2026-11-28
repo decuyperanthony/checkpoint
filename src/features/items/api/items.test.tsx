@@ -19,21 +19,29 @@ beforeEach(() => {
   fetchSpy.mockImplementation(fakeApi.fetch);
 });
 
-const post = async (path: string, body: object) =>
+const post = async (path: string, body: unknown) =>
   (
     await fakeApi.fetch(`http://localhost/api${path}`, {
       method: "POST",
-      body: JSON.stringify({ id: crypto.randomUUID(), ...body }),
+      body: JSON.stringify(body),
       headers: { "content-type": "application/json" },
     })
   ).json();
 
 // "Lait" on the line Courses, "Rapport" on the line Travail.
 const seed = async () => {
-  const courses = Schema.decodeUnknownSync(Section)(await post("/sections", { title: "Courses" }));
-  const work = Schema.decodeUnknownSync(Section)(await post("/sections", { title: "Travail" }));
-  Schema.decodeUnknownSync(Item)(await post(`/sections/${courses.id}/items`, { content: "Lait" }));
-  Schema.decodeUnknownSync(Item)(await post(`/sections/${work.id}/items`, { content: "Rapport" }));
+  const courses = Schema.decodeUnknownSync(Section)(
+    await post("/sections", { id: crypto.randomUUID(), title: "Courses" }),
+  );
+  const work = Schema.decodeUnknownSync(Section)(
+    await post("/sections", { id: crypto.randomUUID(), title: "Travail" }),
+  );
+  Schema.decodeUnknownSync(Item)(
+    await post(`/sections/${courses.id}/items`, { id: crypto.randomUUID(), content: "Lait" }),
+  );
+  Schema.decodeUnknownSync(Item)(
+    await post(`/sections/${work.id}/items`, { id: crypto.randomUUID(), content: "Rapport" }),
+  );
   return { courses, work };
 };
 
