@@ -2,13 +2,20 @@ import { Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import { Authorization } from "@/contract/Authorization";
+import { IdTaken } from "@/contract/errors/IdTaken";
 import { InvalidPin } from "@/contract/errors/InvalidPin";
 import { ItemNotFound } from "@/contract/errors/ItemNotFound";
 import { SectionNotFound } from "@/contract/errors/SectionNotFound";
 import { TooManyAttempts } from "@/contract/errors/TooManyAttempts";
 import { LoginPayload } from "@/contract/schemas/Auth";
 import { CreateItemPayload, Item, ItemId, MoveItemPayload, UpdateItemPayload } from "@/contract/schemas/Item";
-import { MoveSectionPayload, Section, SectionId, SectionTitlePayload } from "@/contract/schemas/Section";
+import {
+  CreateSectionPayload,
+  MoveSectionPayload,
+  Section,
+  SectionId,
+  SectionTitlePayload,
+} from "@/contract/schemas/Section";
 
 const sectionParams = { id: SectionId };
 
@@ -16,8 +23,9 @@ export const SectionsGroup = HttpApiGroup.make("sections")
   .add(HttpApiEndpoint.get("list", "/", { success: Schema.Array(Section) }))
   .add(
     HttpApiEndpoint.post("create", "/", {
-      payload: SectionTitlePayload,
+      payload: CreateSectionPayload,
       success: Section.pipe(HttpApiSchema.status(201)),
+      error: IdTaken,
     }),
   )
   .add(
@@ -71,7 +79,7 @@ export const ItemsGroup = HttpApiGroup.make("items")
       params: sectionParams,
       payload: CreateItemPayload,
       success: Item.pipe(HttpApiSchema.status(201)),
-      error: SectionNotFound,
+      error: [SectionNotFound, IdTaken],
     }),
   )
   .middleware(Authorization);

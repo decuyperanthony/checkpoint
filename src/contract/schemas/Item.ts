@@ -19,7 +19,12 @@ export const Item = Schema.Struct({
 });
 export type Item = typeof Item.Type;
 
-export const CreateItemPayload = Schema.Struct({ content: ItemContent });
+// What the add and edit forms ask for.
+export const ItemContentPayload = Schema.Struct({ content: ItemContent });
+export type ItemContentPayload = typeof ItemContentPayload.Type;
+
+// The client chooses the id, so that it can show the item, and change it, before the API answers.
+export const CreateItemPayload = Schema.Struct({ id: ItemId, content: ItemContent });
 export type CreateItemPayload = typeof CreateItemPayload.Type;
 
 // Partial update: edit the text, check or uncheck, or both. The union rules out `{}`, in the

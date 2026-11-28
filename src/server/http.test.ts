@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { Effect, Layer, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -58,14 +60,30 @@ const readJson = async <A, I>(response: Response, schema: Schema.Codec<A, I>) =>
 
 describe("sections API", () => {
   it("creates a section with a trimmed title", async () => {
-    const response = await send("POST", "/sections", { title: "  Courses  " });
+    const response = await send("POST", "/sections", { id: randomUUID(), title: "  Courses  " });
 
     expect(response.status).toBe(201);
     expect(await readJson(response, Section)).toMatchObject({ title: "Courses", position: 0 });
   });
 
+  it("answers 409 when the id is already taken by another section", async () => {
+    const id = randomUUID();
+    await send("POST", "/sections", { id, title: "Courses" });
+
+    const response = await send("POST", "/sections", { id, title: "Travail" });
+
+    expect(response.status).toBe(409);
+    expect(await response.text()).toBe(JSON.stringify({ _tag: "IdTaken", id }));
+  });
+
+  it("rejects a creation without a valid id", async () => {
+    const response = await send("POST", "/sections", { id: "1", title: "Courses" });
+
+    expect(response.status).toBe(400);
+  });
+
   it("rejects a blank title", async () => {
-    const response = await send("POST", "/sections", { title: "   " });
+    const response = await send("POST", "/sections", { id: randomUUID(), title: "   " });
 
     expect(response.status).toBe(400);
   });
@@ -84,8 +102,8 @@ describe("sections API", () => {
   });
 
   it("lists sections after creation and removal", async () => {
-    const created = await readJson(await send("POST", "/sections", { title: "Courses" }), Section);
-    await send("POST", "/sections", { title: "Travail" });
+    const created = await readJson(await send("POST", "/sections", { id: randomUUID(), title: "Courses" }), Section);
+    await send("POST", "/sections", { id: randomUUID(), title: "Travail" });
 
     const removal = await send("DELETE", `/sections/${created.id}`);
     const list = await readJson(await send("GET", "/sections"), Schema.Array(Section));
@@ -119,8 +137,8 @@ describe("sections API", () => {
 
 describe("moving over the API", () => {
   it("moves a section and answers the sections in their new order", async () => {
-    await send("POST", "/sections", { title: "Courses" });
-    const second = await readJson(await send("POST", "/sections", { title: "Travail" }), Section);
+    await send("POST", "/sections", { id: randomUUID(), title: "Courses" });
+    const second = await readJson(await send("POST", "/sections", { id: randomUUID(), title: "Travail" }), Section);
 
     const response = await send("PATCH", `/sections/${second.id}/position`, { position: 0 });
 
@@ -130,9 +148,12 @@ describe("moving over the API", () => {
   });
 
   it("moves an item to another section", async () => {
-    const courses = await readJson(await send("POST", "/sections", { title: "Courses" }), Section);
-    const work = await readJson(await send("POST", "/sections", { title: "Travail" }), Section);
-    const milk = await readJson(await send("POST", `/sections/${courses.id}/items`, { content: "Lait" }), Item);
+    const courses = await readJson(await send("POST", "/sections", { id: randomUUID(), title: "Courses" }), Section);
+    const work = await readJson(await send("POST", "/sections", { id: randomUUID(), title: "Travail" }), Section);
+    const milk = await readJson(
+      await send("POST", `/sections/${courses.id}/items`, { id: randomUUID(), content: "Lait" }),
+      Item,
+    );
 
     const response = await send("PATCH", `/items/${milk.id}/position`, { sectionId: work.id, position: 0 });
 
@@ -141,7 +162,7 @@ describe("moving over the API", () => {
   });
 
   it("rejects a position that is negative or not a whole number", async () => {
-    const section = await readJson(await send("POST", "/sections", { title: "Courses" }), Section);
+    const section = await readJson(await send("POST", "/sections", { id: randomUUID(), title: "Courses" }), Section);
 
     expect((await send("PATCH", `/sections/${section.id}/position`, { position: -1 })).status).toBe(400);
     expect((await send("PATCH", `/sections/${section.id}/position`, { position: 1.5 })).status).toBe(400);
@@ -157,8 +178,11 @@ describe("moving over the API", () => {
 
 describe("items API", () => {
   it("creates an item in a section, then checks it", async () => {
-    const section = await readJson(await send("POST", "/sections", { title: "Courses" }), Section);
-    const created = await readJson(await send("POST", `/sections/${section.id}/items`, { content: " Lait " }), Item);
+    const section = await readJson(await send("POST", "/sections", { id: randomUUID(), title: "Courses" }), Section);
+    const created = await readJson(
+      await send("POST", `/sections/${section.id}/items`, { id: randomUUID(), content: " Lait " }),
+      Item,
+    );
 
     const response = await send("PATCH", `/items/${created.id}`, { done: true });
 
@@ -180,7 +204,7 @@ describe("items API", () => {
   });
 
   it("answers 404 when adding an item to an unknown section", async () => {
-    const response = await send("POST", `/sections/${unknownUuid}/items`, { content: "Lait" });
+    const response = await send("POST", `/sections/${unknownUuid}/items`, { id: randomUUID(), content: "Lait" });
 
     expect(response.status).toBe(404);
   });

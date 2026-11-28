@@ -23,7 +23,7 @@ const create = async (title: string) =>
     await (
       await fakeApi.fetch("http://localhost/api/sections", {
         method: "POST",
-        body: JSON.stringify({ title }),
+        body: JSON.stringify({ id: crypto.randomUUID(), title }),
         headers: { "content-type": "application/json" },
       })
     ).json(),

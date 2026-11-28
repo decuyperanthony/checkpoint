@@ -8,7 +8,7 @@ import { Section } from "@/contract/schemas/Section";
 import { makeFakeApi } from "@/server/testing/fakeApi";
 import { renderScreen } from "@/shared/testing/renderScreen";
 
-import { useCreateItem, useItems, useMoveItem, useRemoveItem, useUpdateItem } from "./items";
+import { useCheckItem, useCreateItem, useItems, useMoveItem, useRemoveItem, useUpdateItem } from "./items";
 
 const fakeApi = makeFakeApi();
 const fetchSpy = vi.fn<typeof fetch>(fakeApi.fetch);
@@ -19,11 +19,11 @@ beforeEach(() => {
   fetchSpy.mockImplementation(fakeApi.fetch);
 });
 
-const post = async (path: string, body: unknown) =>
+const post = async (path: string, body: object) =>
   (
     await fakeApi.fetch(`http://localhost/api${path}`, {
       method: "POST",
-      body: JSON.stringify(body),
+      body: JSON.stringify({ id: crypto.randomUUID(), ...body }),
       headers: { "content-type": "application/json" },
     })
   ).json();
@@ -109,7 +109,9 @@ const Courses = ({ courses }: { courses: Section }) => {
   const create = useCreateItem();
   const update = useUpdateItem();
   const remove = useRemoveItem();
+  const check = useCheckItem();
   const milk = items.find((item) => item.content === "Lait");
+  const bread = items.find((item) => item.content === "Pain");
 
   return (
     <>
@@ -117,9 +119,14 @@ const Courses = ({ courses }: { courses: Section }) => {
         {items
           .filter((item) => item.sectionId === courses.id)
           .map((item) => (
-            <li key={item.id}>{item.content}</li>
+            <li key={item.id} aria-current={item.done}>
+              {item.content}
+            </li>
           ))}
       </ul>
+      <button type="button" onClick={() => bread && check.mutate({ id: bread.id, done: true })}>
+        Cocher le pain
+      </button>
       <button type="button" onClick={() => create.mutate({ sectionId: courses.id, content: "Pain" })}>
         Ajouter du pain
       </button>
@@ -188,5 +195,51 @@ describe.each([
     await userEvent.click(screen.getByRole("button", { name: action }));
 
     await vi.waitFor(() => expect(stationsOfCourses()).toEqual(shown));
+  });
+});
+
+describe("a station just added", () => {
+  it("can be checked at once: the check reaches the API once the station exists there", async () => {
+    const { courses } = await seed();
+    renderScreen(<Courses courses={courses} />);
+    await screen.findByText("Lait");
+    const answers: Array<() => void> = [];
+    fetchSpy.mockImplementation((input, init) =>
+      init?.method === "POST"
+        ? new Promise<Response>((resolve) => {
+            answers.push(() => resolve(fakeApi.fetch(input, init)));
+          })
+        : fakeApi.fetch(input, init),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Ajouter du pain" }));
+    await userEvent.click(screen.getByRole("button", { name: "Cocher le pain" }));
+
+    expect(screen.getByText("Pain")).toHaveAttribute("aria-current", "true");
+    for (const answer of answers) answer();
+    await vi.waitFor(async () => {
+      const saved = await (await fakeApi.fetch("http://localhost/api/items")).json();
+      expect(saved).toContainEqual(expect.objectContaining({ content: "Pain", done: true }));
+    });
+    expect(screen.getByText("Pain")).toHaveAttribute("aria-current", "true");
+  });
+});
+
+describe("a refused change", () => {
+  it("goes away alone: changes still on their way stay shown", async () => {
+    const { courses } = await seed();
+    renderScreen(<Courses courses={courses} />);
+    await screen.findByText("Lait");
+    fetchSpy.mockImplementation((input, init) => {
+      if (init?.method === "PATCH") {
+        return Promise.resolve(new Response(JSON.stringify({ _tag: "ItemNotFound" }), { status: 404 }));
+      }
+      return init?.method === "POST" ? new Promise<Response>(() => undefined) : fakeApi.fetch(input, init);
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "Changer le lait" }));
+    await userEvent.click(screen.getByRole("button", { name: "Ajouter du pain" }));
+
+    await vi.waitFor(() => expect(stationsOfCourses()).toEqual(["Lait", "Pain"]));
   });
 });

@@ -105,10 +105,14 @@ By convention:
   when an editor closes ([`useInlineEdit`](../src/shared/lib/useInlineEdit.ts)).
 - **Focus never gets lost.** Closing an editor, a menu or a dialog gives focus back to the button that
   opened it; a modal opened from a menu is told where to return (`returnFocusTo`).
-- **Every change is optimistic**: adding, editing, checking, moving and removing show at once in the
-  query cache, a failure puts the list back, and the list is refetched once the last pending change
-  on it settles: [`useOptimisticList`](../src/shared/lib/useOptimisticList.ts), used by
-  [`items.ts`](../src/features/items/api/items.ts).
+- **Every change shows at once, and the client chooses ids.** A change is a mutation whose variables
+  describe it ([`itemChange.ts`](../src/features/items/model/itemChange.ts)); the screen applies the
+  pending ones on top of the cache, which only holds what the server confirmed. A failed change
+  stops being pending and disappears on its own, without touching the others. Creations carry an id
+  generated in the browser, so a new line or station can be changed straight away, and every change
+  goes through one queue so the API receives them in order:
+  [`useBoardMutation`](../src/shared/lib/useBoardMutation.ts). Creating twice with the same id
+  creates once (a retry is safe); an id taken by something else is `IdTaken`.
 - **Data**: `useSuspenseQuery` under a boundary, prefetch what a screen will need
   (`usePrefetchItems`), mutations invalidate the queries they change. Mutation errors reach the user
   in one place, the mutation cache: [`QueryProvider`](../src/shared/ui/QueryProvider/QueryProvider.tsx).

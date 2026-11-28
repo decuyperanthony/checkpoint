@@ -18,7 +18,17 @@ export const lastPosition = <R extends Row>(rows: ReadonlyArray<R>) =>
 
 export const newId = <A>(schema: Schema.Codec<A, string>) => Schema.decodeSync(schema)(randomUUID());
 
-// Both return `[the affected row, the new table]`, the shape `Ref.modify` expects.
+export const findById = <R extends Row>(rows: ReadonlyArray<R>, id: R["id"]) =>
+  Array.findFirst(rows, (row) => row.id === id);
+
+// These return `[the affected row, the new table]`, the shape `Ref.modify` expects.
+
+// Like a primary key: a taken id inserts nothing.
+export const insertNew = <R extends Row>(rows: ReadonlyArray<R>, row: R) =>
+  rows.some((existing) => existing.id === row.id)
+    ? ([Option.none<R>(), rows] as const)
+    : ([Option.some(row), [...rows, row]] as const);
+
 export const updateById = <R extends Row>(rows: ReadonlyArray<R>, id: R["id"], change: (row: R) => R) => {
   const updated = rows.map((row) => (row.id === id ? change(row) : row));
   return [Array.findFirst(updated, (row) => row.id === id), updated] as const;

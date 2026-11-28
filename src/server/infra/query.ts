@@ -21,7 +21,8 @@ export const decodeRows =
 
 export const firstRow = <A>(rows: ReadonlyArray<A>) => Effect.fromOption(Array.head(rows)).pipe(Effect.orDie);
 
-// For UPDATE … RETURNING: the updated row, or none when nothing matched.
+// For a lookup by id, UPDATE … RETURNING or INSERT … ON CONFLICT DO NOTHING RETURNING: the row,
+// or none when nothing matched.
 export const updatedRow =
   <S extends Schema.Top>(schema: S) =>
   (rows: ReadonlyArray<unknown>) =>

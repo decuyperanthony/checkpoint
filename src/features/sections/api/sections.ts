@@ -1,88 +1,84 @@
-import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
+import { useSuspenseQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
 
-import type { Item } from "@/contract/schemas/Item";
 import { SectionId, type Section } from "@/contract/schemas/Section";
-import { movedSections } from "@/features/sections/model/moveSection";
+import { applySectionChange, isSectionChange, type SectionChange } from "@/features/sections/model/sectionChange";
 import { callApi } from "@/shared/lib/api";
 import { queryKeys } from "@/shared/lib/queryKeys";
-import { useOptimisticList } from "@/shared/lib/useOptimisticList";
+import { useBoardMutation, usePendingChanges, type Confirm } from "@/shared/lib/useBoardMutation";
 
-export const useSections = () =>
-  useSuspenseQuery({
+// Changes the API has not confirmed yet are shown as made.
+export const useSections = () => {
+  const { data } = useSuspenseQuery({
     queryKey: queryKeys.sections,
     queryFn: ({ signal }) => callApi((api) => api.sections.list(), { signal }),
   });
+  const pending = usePendingChanges(queryKeys.sections, isSectionChange);
+  return { data: pending.reduce(applySectionChange, data) };
+};
 
-// Every change below shows at once, before the API answers. A failure puts the list back and the
-// error toast says why.
+const replaceSection =
+  (answered: Section): Confirm<Section> =>
+  (sections) =>
+    sections.some((section) => section.id === answered.id)
+      ? sections.map((section) => (section.id === answered.id ? answered : section))
+      : [...sections, answered];
 
-// The new line stands at the end under a temporary id until the API gives its own.
+const send = async (change: SectionChange): Promise<Confirm<Section>> => {
+  switch (change._tag) {
+    case "create":
+      return replaceSection(
+        await callApi((api) => api.sections.create({ payload: { id: change.id, title: change.title } })),
+      );
+    case "rename":
+      return replaceSection(
+        await callApi((api) => api.sections.rename({ params: { id: change.id }, payload: { title: change.title } })),
+      );
+    case "remove":
+      await callApi((api) => api.sections.remove({ params: { id: change.id } }));
+      return (sections) => sections.filter((section) => section.id !== change.id);
+    case "move": {
+      const moved = await callApi((api) =>
+        api.sections.move({ params: { id: change.id }, payload: { position: change.position } }),
+      );
+      return () => moved;
+    }
+  }
+};
+
+// Removing a section also removes its items server-side: the items are refetched too.
+const useSectionMutation = () =>
+  useBoardMutation({ queryKey: queryKeys.sections, send, alsoRefetch: [queryKeys.items] });
+
+type MutateOptions = Parameters<ReturnType<typeof useSectionMutation>["mutate"]>[1];
+
+// The id is chosen here: stations can be added to the new line, and it can be renamed, moved or
+// removed at once, each change waiting in the queue until the API has created it.
 export const useCreateSection = () => {
-  const optimistic = useOptimisticList<Section>(queryKeys.sections);
-  return useMutation({
-    mutationKey: queryKeys.sections,
-    mutationFn: (title: Section["title"]) => callApi((api) => api.sections.create({ payload: { title } })),
-    onMutate: async (title) => {
-      const pendingId = Schema.decodeSync(SectionId)(crypto.randomUUID());
-      const context = await optimistic.apply((sections) => [
-        ...sections,
-        { id: pendingId, title, position: sections.length },
-      ]);
-      return { ...context, pendingId };
-    },
-    onSuccess: (created, _variables, context) =>
-      optimistic.replace((sections) =>
-        sections.map((section) => (section.id === context.pendingId ? created : section)),
-      ),
-    onError: (_error, _variables, context) => context?.rollback(),
-    onSettled: optimistic.settle,
-  });
+  const { mutate } = useSectionMutation();
+  return {
+    mutate: (title: Section["title"], options?: MutateOptions) =>
+      mutate({ _tag: "create", id: Schema.decodeSync(SectionId)(crypto.randomUUID()), title }, options),
+  };
 };
 
 export const useRenameSection = () => {
-  const optimistic = useOptimisticList<Section>(queryKeys.sections);
-  return useMutation({
-    mutationKey: queryKeys.sections,
-    mutationFn: ({ id, title }: Pick<Section, "id" | "title">) =>
-      callApi((api) => api.sections.rename({ params: { id }, payload: { title } })),
-    onMutate: ({ id, title }) =>
-      optimistic.apply((sections) => sections.map((section) => (section.id === id ? { ...section, title } : section))),
-    onError: (_error, _variables, context) => context?.rollback(),
-    onSettled: optimistic.settle,
-  });
+  const { mutate } = useSectionMutation();
+  return {
+    mutate: ({ id, title }: Pick<Section, "id" | "title">, options?: MutateOptions) =>
+      mutate({ _tag: "rename", id, title }, options),
+  };
 };
 
-// The line leaves with its stations: the server removes both.
 export const useRemoveSection = () => {
-  const optimistic = useOptimisticList<Section>(queryKeys.sections, queryKeys.items);
-  const optimisticItems = useOptimisticList<Item>(queryKeys.items);
-  return useMutation({
-    mutationKey: queryKeys.sections,
-    mutationFn: (id: Section["id"]) => callApi((api) => api.sections.remove({ params: { id } })),
-    onMutate: async (id) => {
-      const sections = await optimistic.apply((list) => list.filter((section) => section.id !== id));
-      const items = await optimisticItems.apply((list) => list.filter((item) => item.sectionId !== id));
-      return {
-        rollback: () => {
-          sections.rollback();
-          items.rollback();
-        },
-      };
-    },
-    onError: (_error, _variables, context) => context?.rollback(),
-    onSettled: optimistic.settle,
-  });
+  const { mutate } = useSectionMutation();
+  return { mutate: (id: Section["id"], options?: MutateOptions) => mutate({ _tag: "remove", id }, options) };
 };
 
 export const useMoveSection = () => {
-  const optimistic = useOptimisticList<Section>(queryKeys.sections);
-  return useMutation({
-    mutationKey: queryKeys.sections,
-    mutationFn: ({ id, position }: Pick<Section, "id" | "position">) =>
-      callApi((api) => api.sections.move({ params: { id }, payload: { position } })),
-    onMutate: (move) => optimistic.apply((sections) => movedSections(sections, move)),
-    onError: (_error, _variables, context) => context?.rollback(),
-    onSettled: optimistic.settle,
-  });
+  const { mutate } = useSectionMutation();
+  return {
+    mutate: ({ id, position }: Pick<Section, "id" | "position">, options?: MutateOptions) =>
+      mutate({ _tag: "move", id, position }, options),
+  };
 };
