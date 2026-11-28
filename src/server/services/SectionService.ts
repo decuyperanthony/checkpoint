@@ -1,5 +1,6 @@
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Option } from "effect";
 
+import { IdTaken } from "@/contract/errors/IdTaken";
 import { SectionNotFound } from "@/contract/errors/SectionNotFound";
 import { placeAt } from "@/contract/ordering";
 import type { Section, SectionId } from "@/contract/schemas/Section";
@@ -17,10 +18,15 @@ export class SectionService extends Context.Service<SectionService>()("checkpoin
     return {
       list: repository.list.pipe(Effect.withSpan("SectionService.list")),
 
-      // New sections go last.
-      create: Effect.fn("SectionService.create")(function* (title: Section["title"]) {
+      // New sections go last. Sending the same creation again (a retry after a lost answer)
+      // creates nothing and answers the section the first one created.
+      create: Effect.fn("SectionService.create")(function* ({ id, title }: Pick<Section, "id" | "title">) {
         const position = nextPosition(yield* repository.lastPosition);
-        return yield* repository.insert({ title, position });
+        const inserted = yield* repository.insert({ id, title, position });
+        if (Option.isSome(inserted)) return inserted.value;
+        const existing = yield* repository.find(id);
+        if (Option.isSome(existing) && existing.value.title === title) return existing.value;
+        return yield* new IdTaken({ id });
       }),
 
       rename: Effect.fn("SectionService.rename")(function* ({ id, title }: Pick<Section, "id" | "title">) {

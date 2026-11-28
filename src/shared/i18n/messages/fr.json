@@ -29,6 +29,7 @@
   "errors": {
     "sectionNotFound": "Cette section n'existe plus.",
     "itemNotFound": "Cet élément n'existe plus.",
+    "idTaken": "Cet élément existe déjà.",
     "invalidPin": "Code PIN incorrect.",
     "tooManyAttempts": "Trop de tentatives. Réessaie dans quelques minutes.",
     "sessionExpired": "Ta session a expiré. Saisis à nouveau ton code PIN.",

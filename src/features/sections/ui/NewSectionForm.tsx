@@ -14,18 +14,22 @@ export const NewSectionForm = () => {
   const create = useCreateSection();
   const form = SectionForm.useForm({ defaultValues: { title: "" } });
 
-  // Sections are added one after the other: the field empties and keeps the focus.
-  const add = ({ title }: SectionTitlePayload) =>
+  // Sections are added one after the other: the line shows at once, the field empties and keeps
+  // the focus. If the API refuses, the text comes back in the field, unless something else was
+  // typed there meanwhile.
+  const add = ({ title }: SectionTitlePayload) => {
     create.mutate(title, {
-      onSuccess: () => {
-        form.reset();
-        form.setFocus("title");
+      onError: () => {
+        if (form.getValues("title") === "") form.setValue("title", title);
       },
     });
+    form.reset();
+    form.setFocus("title");
+  };
 
   return (
     <SectionForm form={form} onSubmit={add} emptySubmit="ignore">
-      <OpenLine label={t("sections.addButton")} disabled={create.isPending}>
+      <OpenLine label={t("sections.addButton")}>
         <SectionForm.TextField
           name="title"
           label={t("sections.newTitle")}

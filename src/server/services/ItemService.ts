@@ -1,5 +1,6 @@
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Option } from "effect";
 
+import { IdTaken } from "@/contract/errors/IdTaken";
 import { ItemNotFound } from "@/contract/errors/ItemNotFound";
 import { SectionNotFound } from "@/contract/errors/SectionNotFound";
 import { placeAt } from "@/contract/ordering";
@@ -19,12 +20,24 @@ export class ItemService extends Context.Service<ItemService>()("checkpoint/Item
     return {
       list: items.list.pipe(Effect.withSpan("ItemService.list")),
 
-      create: Effect.fn("ItemService.create")(function* ({ sectionId, content }: Pick<Item, "sectionId" | "content">) {
+      // New items go last in their section. Sending the same creation again (a retry after a lost
+      // answer) creates nothing and answers the item the first one created.
+      create: Effect.fn("ItemService.create")(function* ({
+        id,
+        sectionId,
+        content,
+      }: Pick<Item, "id" | "sectionId" | "content">) {
         if (!(yield* sections.exists(sectionId))) {
           return yield* new SectionNotFound({ id: sectionId });
         }
         const position = nextPosition(yield* items.lastPosition(sectionId));
-        return yield* items.insert({ sectionId, content, position });
+        const inserted = yield* items.insert({ id, sectionId, content, position });
+        if (Option.isSome(inserted)) return inserted.value;
+        const existing = yield* items.find(id);
+        if (Option.isSome(existing) && existing.value.sectionId === sectionId && existing.value.content === content) {
+          return existing.value;
+        }
+        return yield* new IdTaken({ id });
       }),
 
       update: Effect.fn("ItemService.update")(function* ({ id, changes }: ItemUpdate) {

@@ -5,6 +5,7 @@ import type { ApiError } from "@/shared/lib/api";
 const messageKeys = {
   SectionNotFound: "sectionNotFound",
   ItemNotFound: "itemNotFound",
+  IdTaken: "idTaken",
   InvalidPin: "invalidPin",
   TooManyAttempts: "tooManyAttempts",
   SessionExpired: "sessionExpired",

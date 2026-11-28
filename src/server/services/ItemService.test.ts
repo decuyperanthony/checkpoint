@@ -1,11 +1,12 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { IdTaken } from "@/contract/errors/IdTaken";
 import { ItemNotFound } from "@/contract/errors/ItemNotFound";
 import { SectionNotFound } from "@/contract/errors/SectionNotFound";
 import { ItemId } from "@/contract/schemas/Item";
 import { SectionId } from "@/contract/schemas/Section";
-import { runServices as run, unknownUuid } from "@/server/testing/fixtures";
+import { newItemId, newSectionId, runServices as run, unknownUuid } from "@/server/testing/fixtures";
 
 import { ItemService } from "./ItemService";
 import { SectionService } from "./SectionService";
@@ -14,9 +15,9 @@ import { SectionService } from "./SectionService";
 const groceries = Effect.gen(function* () {
   const sections = yield* SectionService;
   const items = yield* ItemService;
-  const section = yield* sections.create("Courses");
-  const milk = yield* items.create({ sectionId: section.id, content: "Lait" });
-  const bread = yield* items.create({ sectionId: section.id, content: "Pain" });
+  const section = yield* sections.create({ id: newSectionId(), title: "Courses" });
+  const milk = yield* items.create({ id: newItemId(), sectionId: section.id, content: "Lait" });
+  const bread = yield* items.create({ id: newItemId(), sectionId: section.id, content: "Pain" });
   return { section, milk, bread };
 });
 
@@ -25,8 +26,8 @@ describe("ItemService", () => {
     const { milk, bread, other } = await run(
       Effect.gen(function* () {
         const created = yield* groceries;
-        const work = yield* (yield* SectionService).create("Travail");
-        const report = yield* (yield* ItemService).create({ sectionId: work.id, content: "Rapport" });
+        const work = yield* (yield* SectionService).create({ id: newSectionId(), title: "Travail" });
+        const report = yield* (yield* ItemService).create({ id: newItemId(), sectionId: work.id, content: "Rapport" });
         return { ...created, other: report };
       }),
     );
@@ -39,7 +40,7 @@ describe("ItemService", () => {
     const unknown = Schema.decodeSync(SectionId)(unknownUuid);
 
     const error = await run(
-      ItemService.use((items) => Effect.flip(items.create({ sectionId: unknown, content: "Lait" }))),
+      ItemService.use((items) => Effect.flip(items.create({ id: newItemId(), sectionId: unknown, content: "Lait" }))),
     );
 
     expect(error).toBeInstanceOf(SectionNotFound);
@@ -116,8 +117,8 @@ describe("ItemService", () => {
       Effect.gen(function* () {
         const { milk } = yield* groceries;
         const service = yield* ItemService;
-        const work = yield* (yield* SectionService).create("Travail");
-        yield* service.create({ sectionId: work.id, content: "Rapport" });
+        const work = yield* (yield* SectionService).create({ id: newSectionId(), title: "Travail" });
+        yield* service.create({ id: newItemId(), sectionId: work.id, content: "Rapport" });
         yield* service.move({ id: milk.id, sectionId: work.id, position: 0 });
         return { items: yield* service.list, workId: work.id };
       }),
@@ -153,5 +154,33 @@ describe("ItemService", () => {
     );
 
     expect(error).toBeInstanceOf(SectionNotFound);
+  });
+
+  it("creates once when the same creation is sent again", async () => {
+    const { first, again, contents } = await run(
+      Effect.gen(function* () {
+        const items = yield* ItemService;
+        const section = yield* (yield* SectionService).create({ id: newSectionId(), title: "Courses" });
+        const id = newItemId();
+        const created = yield* items.create({ id, sectionId: section.id, content: "Lait" });
+        const sentAgain = yield* items.create({ id, sectionId: section.id, content: "Lait" });
+        return { first: created, again: sentAgain, contents: (yield* items.list).map((item) => item.content) };
+      }),
+    );
+
+    expect(again).toEqual(first);
+    expect(contents).toEqual(["Lait"]);
+  });
+
+  it("fails with IdTaken when the id belongs to another item", async () => {
+    const error = await run(
+      Effect.gen(function* () {
+        const items = yield* ItemService;
+        const { section, milk } = yield* groceries;
+        return yield* Effect.flip(items.create({ id: milk.id, sectionId: section.id, content: "Beurre" }));
+      }),
+    );
+
+    expect(error).toBeInstanceOf(IdTaken);
   });
 });

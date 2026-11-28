@@ -1,8 +1,6 @@
 import { Array, Effect, Layer, Ref } from "effect";
 
-import { SectionId } from "@/contract/schemas/Section";
-
-import { lastPosition, newId, removeById, sortByPosition, updateById } from "./memory";
+import { findById, insertNew, lastPosition, removeById, sortByPosition, updateById } from "./memory";
 import { MemoryStore } from "./MemoryStore";
 import { SectionRepository } from "./SectionRepository";
 
@@ -17,11 +15,11 @@ export const SectionRepositoryMemory = Layer.effect(
       list: sections.pipe(Effect.map(sortByPosition)),
       exists: (id) => sections.pipe(Effect.map(Array.some((section) => section.id === id))),
       lastPosition: sections.pipe(Effect.map(lastPosition)),
+      find: (id) => sections.pipe(Effect.map((all) => findById(all, id))),
       insert: (draft) =>
-        Effect.gen(function* () {
-          const created = { ...draft, id: newId(SectionId) };
-          yield* Ref.update(store, (tables) => ({ ...tables, sections: [...tables.sections, created] }));
-          return created;
+        Ref.modify(store, (tables) => {
+          const [created, rows] = insertNew(tables.sections, draft);
+          return [created, { ...tables, sections: rows }];
         }),
       update: ({ id, changes }) =>
         Ref.modify(store, (tables) => {

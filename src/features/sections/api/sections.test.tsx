@@ -7,7 +7,7 @@ import { Section } from "@/contract/schemas/Section";
 import { makeFakeApi } from "@/server/testing/fakeApi";
 import { renderScreen } from "@/shared/testing/renderScreen";
 
-import { useMoveSection, useSections } from "./sections";
+import { useCreateSection, useMoveSection, useRemoveSection, useRenameSection, useSections } from "./sections";
 
 const fakeApi = makeFakeApi();
 const fetchSpy = vi.fn<typeof fetch>(fakeApi.fetch);
@@ -23,7 +23,7 @@ const create = async (title: string) =>
     await (
       await fakeApi.fetch("http://localhost/api/sections", {
         method: "POST",
-        body: JSON.stringify({ title }),
+        body: JSON.stringify({ id: crypto.randomUUID(), title }),
         headers: { "content-type": "application/json" },
       })
     ).json(),
@@ -97,5 +97,69 @@ describe("useMoveSection", () => {
 
     await vi.waitFor(() => expect(titles()).toEqual(["Courses", "Travail"]));
     expect(await screen.findByText("Une erreur est survenue. Réessaie dans un instant.")).toBeInTheDocument();
+  });
+});
+
+// The sections, with buttons that add one, rename and remove the first.
+const Edits = () => {
+  const { data: sections } = useSections();
+  const add = useCreateSection();
+  const rename = useRenameSection();
+  const remove = useRemoveSection();
+  const first = sections.at(0);
+
+  return (
+    <>
+      <ul aria-label="Lignes">
+        {sections.map((section) => (
+          <li key={section.id}>{section.title}</li>
+        ))}
+      </ul>
+      <button type="button" onClick={() => add.mutate("Maison")}>
+        Ajouter Maison
+      </button>
+      <button type="button" onClick={() => first && rename.mutate({ id: first.id, title: "Épicerie" })}>
+        Renommer la première
+      </button>
+      <button type="button" onClick={() => first && remove.mutate(first.id)}>
+        Retirer la première
+      </button>
+    </>
+  );
+};
+
+describe.each([
+  { action: "Ajouter Maison", method: "POST", shown: ["Courses", "Travail", "Maison"] },
+  { action: "Renommer la première", method: "PATCH", shown: ["Épicerie", "Travail"] },
+  { action: "Retirer la première", method: "DELETE", shown: ["Travail"] },
+])("$action", ({ action, method, shown }) => {
+  it("shows the change at once, before the API answers", async () => {
+    await create("Courses");
+    await create("Travail");
+    renderScreen(<Edits />);
+    await screen.findByText("Travail");
+    fetchSpy.mockImplementation((input, init) =>
+      init?.method === method ? new Promise<Response>(() => undefined) : fakeApi.fetch(input, init),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: action }));
+
+    expect(titles()).toEqual(shown);
+  });
+
+  it("puts the lines back when the API refuses", async () => {
+    await create("Courses");
+    await create("Travail");
+    renderScreen(<Edits />);
+    await screen.findByText("Travail");
+    fetchSpy.mockImplementation((input, init) =>
+      init?.method === method
+        ? Promise.resolve(new Response(JSON.stringify({ _tag: "SectionNotFound" }), { status: 404 }))
+        : fakeApi.fetch(input, init),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: action }));
+
+    await vi.waitFor(() => expect(titles()).toEqual(["Courses", "Travail"]));
   });
 });

@@ -17,7 +17,7 @@ describe("EditActions", () => {
           onSubmit();
         }}
       >
-        <EditActions pending={false} onCancel={onCancel} />
+        <EditActions onCancel={onCancel} />
       </form>,
     );
 

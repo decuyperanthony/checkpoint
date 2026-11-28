@@ -4,7 +4,7 @@ import { Effect, Layer, Option } from "effect";
 import { Item, ItemId } from "@/contract/schemas/Item";
 import { Db } from "@/server/infra/Db";
 import { item } from "@/server/infra/db/schema";
-import { decodeRows, deletedId, firstRow, makeQuery, updatedRow } from "@/server/infra/query";
+import { decodeRows, deletedId, makeQuery, updatedRow } from "@/server/infra/query";
 
 import { ItemRepository } from "./ItemRepository";
 
@@ -32,10 +32,13 @@ export const ItemRepositoryDrizzle = Layer.effect(
             .from(item)
             .where(eq(item.sectionId, sectionId)),
         ).pipe(Effect.map((rows) => Option.fromNullishOr(rows[0]?.last))),
+      find: (id) =>
+        query((db) => db.select(columns).from(item).where(eq(item.id, id)).limit(1)).pipe(
+          Effect.flatMap(updatedRow(Item)),
+        ),
       insert: (draft) =>
-        query((db) => db.insert(item).values(draft).returning(columns)).pipe(
-          Effect.flatMap(decodeRows(Item)),
-          Effect.flatMap(firstRow),
+        query((db) => db.insert(item).values(draft).onConflictDoNothing({ target: item.id }).returning(columns)).pipe(
+          Effect.flatMap(updatedRow(Item)),
         ),
       update: ({ id, changes }) =>
         query((db) => db.update(item).set(changes).where(eq(item.id, id)).returning(columns)).pipe(

@@ -12,7 +12,9 @@ export const ItemsHandlers = HttpApiBuilder.group(
 
     return handlers
       .handle("list", () => items.list)
-      .handle("create", ({ params, payload }) => items.create({ sectionId: params.id, content: payload.content }))
+      .handle("create", ({ params, payload }) =>
+        items.create({ id: payload.id, sectionId: params.id, content: payload.content }),
+      )
       .handle("update", ({ params, payload }) => items.update({ id: params.id, changes: payload }))
       .handle("move", ({ params, payload }) =>
         items.move({ id: params.id, sectionId: payload.sectionId, position: payload.position }),

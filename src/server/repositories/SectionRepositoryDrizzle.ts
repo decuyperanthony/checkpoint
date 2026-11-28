@@ -4,7 +4,7 @@ import { Effect, Layer, Option } from "effect";
 import { Section, SectionId } from "@/contract/schemas/Section";
 import { Db } from "@/server/infra/Db";
 import { section } from "@/server/infra/db/schema";
-import { decodeRows, deletedId, firstRow, makeQuery, updatedRow } from "@/server/infra/query";
+import { decodeRows, deletedId, makeQuery, updatedRow } from "@/server/infra/query";
 
 import { SectionRepository } from "./SectionRepository";
 
@@ -26,11 +26,14 @@ export const SectionRepositoryDrizzle = Layer.effect(
       lastPosition: query((db) => db.select({ last: max(section.position) }).from(section)).pipe(
         Effect.map((rows) => Option.fromNullishOr(rows[0]?.last)),
       ),
-      insert: (draft) =>
-        query((db) => db.insert(section).values(draft).returning(columns)).pipe(
-          Effect.flatMap(decodeRows(Section)),
-          Effect.flatMap(firstRow),
+      find: (id) =>
+        query((db) => db.select(columns).from(section).where(eq(section.id, id)).limit(1)).pipe(
+          Effect.flatMap(updatedRow(Section)),
         ),
+      insert: (draft) =>
+        query((db) =>
+          db.insert(section).values(draft).onConflictDoNothing({ target: section.id }).returning(columns),
+        ).pipe(Effect.flatMap(updatedRow(Section))),
       update: ({ id, changes }) =>
         query((db) => db.update(section).set(changes).where(eq(section.id, id)).returning(columns)).pipe(
           Effect.flatMap(updatedRow(Section)),

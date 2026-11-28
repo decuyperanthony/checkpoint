@@ -2,15 +2,14 @@
 
 import { useTranslations } from "next-intl";
 
-import { CreateItemPayload, type Item } from "@/contract/schemas/Item";
+import { ItemContentPayload, type Item } from "@/contract/schemas/Item";
 import type { Section } from "@/contract/schemas/Section";
 import { useUpdateItem } from "@/features/items/api/items";
 import { createForm } from "@/shared/form";
 import { EditActions } from "@/shared/ui/EditActions";
 import { Stack } from "@/shared/ui/Stack";
 
-// Editing changes the text only, which is exactly what creating an item takes.
-const ItemForm = createForm(CreateItemPayload);
+const ItemForm = createForm(ItemContentPayload);
 
 type EditItemFormProps = {
   item: Item;
@@ -24,8 +23,11 @@ export const EditItemForm = ({ item, sectionTitle, onClose }: EditItemFormProps)
   const update = useUpdateItem();
   const form = ItemForm.useForm({ defaultValues: { content: item.content } });
 
-  const save = ({ content }: CreateItemPayload) =>
-    content === item.content ? onClose() : update.mutate({ id: item.id, changes: { content } }, { onSuccess: onClose });
+  // The new text shows at once: the editor closes without waiting for the API.
+  const save = ({ content }: ItemContentPayload) => {
+    if (content !== item.content) update.mutate({ id: item.id, changes: { content } });
+    onClose();
+  };
 
   return (
     <ItemForm form={form} onSubmit={save}>
@@ -39,7 +41,7 @@ export const EditItemForm = ({ item, sectionTitle, onClose }: EditItemFormProps)
             if (event.key === "Escape") onClose();
           }}
         />
-        <EditActions pending={update.isPending} onCancel={onClose} />
+        <EditActions onCancel={onClose} />
       </Stack>
     </ItemForm>
   );

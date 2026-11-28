@@ -16,7 +16,10 @@ export const Section = Schema.Struct({
 });
 export type Section = typeof Section.Type;
 
-// Creating and renaming both carry only a title.
+// The client chooses the id, so that it can show the section, and change it, before the API answers.
+export const CreateSectionPayload = Schema.Struct({ id: SectionId, title: SectionTitle });
+export type CreateSectionPayload = typeof CreateSectionPayload.Type;
+
 export const SectionTitlePayload = Schema.Struct({ title: SectionTitle });
 export type SectionTitlePayload = typeof SectionTitlePayload.Type;
 

@@ -1,60 +1,84 @@
-import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { Schema } from "effect";
 
-import type { Section } from "@/contract/schemas/Section";
-import { movedSections } from "@/features/sections/model/moveSection";
+import { SectionId, type Section } from "@/contract/schemas/Section";
+import { applySectionChange, isSectionChange, type SectionChange } from "@/features/sections/model/sectionChange";
 import { callApi } from "@/shared/lib/api";
 import { queryKeys } from "@/shared/lib/queryKeys";
-import { useInvalidate } from "@/shared/lib/useInvalidate";
+import { useBoardMutation, usePendingChanges, type Confirm } from "@/shared/lib/useBoardMutation";
 
-export const useSections = () =>
-  useSuspenseQuery({
+// Changes the API has not confirmed yet are shown as made.
+export const useSections = () => {
+  const { data } = useSuspenseQuery({
     queryKey: queryKeys.sections,
     queryFn: ({ signal }) => callApi((api) => api.sections.list(), { signal }),
   });
+  const pending = usePendingChanges(queryKeys.sections, isSectionChange);
+  return { data: pending.reduce(applySectionChange, data) };
+};
 
+const replaceSection =
+  (answered: Section): Confirm<Section> =>
+  (sections) =>
+    sections.some((section) => section.id === answered.id)
+      ? sections.map((section) => (section.id === answered.id ? answered : section))
+      : [...sections, answered];
+
+const send = async (change: SectionChange): Promise<Confirm<Section>> => {
+  switch (change._tag) {
+    case "create":
+      return replaceSection(
+        await callApi((api) => api.sections.create({ payload: { id: change.id, title: change.title } })),
+      );
+    case "rename":
+      return replaceSection(
+        await callApi((api) => api.sections.rename({ params: { id: change.id }, payload: { title: change.title } })),
+      );
+    case "remove":
+      await callApi((api) => api.sections.remove({ params: { id: change.id } }));
+      return (sections) => sections.filter((section) => section.id !== change.id);
+    case "move": {
+      const moved = await callApi((api) =>
+        api.sections.move({ params: { id: change.id }, payload: { position: change.position } }),
+      );
+      return () => moved;
+    }
+  }
+};
+
+// Removing a section also removes its items server-side: the items are refetched too.
+const useSectionMutation = () =>
+  useBoardMutation({ queryKey: queryKeys.sections, send, alsoRefetch: [queryKeys.items] });
+
+type MutateOptions = Parameters<ReturnType<typeof useSectionMutation>["mutate"]>[1];
+
+// The id is chosen here: stations can be added to the new line, and it can be renamed, moved or
+// removed at once, each change waiting in the queue until the API has created it.
 export const useCreateSection = () => {
-  const invalidate = useInvalidate(queryKeys.sections);
-  return useMutation({
-    mutationFn: (title: Section["title"]) => callApi((api) => api.sections.create({ payload: { title } })),
-    onSuccess: invalidate,
-  });
+  const { mutate } = useSectionMutation();
+  return {
+    mutate: (title: Section["title"], options?: MutateOptions) =>
+      mutate({ _tag: "create", id: Schema.decodeSync(SectionId)(crypto.randomUUID()), title }, options),
+  };
 };
 
 export const useRenameSection = () => {
-  const invalidate = useInvalidate(queryKeys.sections);
-  return useMutation({
-    mutationFn: ({ id, title }: Pick<Section, "id" | "title">) =>
-      callApi((api) => api.sections.rename({ params: { id }, payload: { title } })),
-    onSuccess: invalidate,
-  });
+  const { mutate } = useSectionMutation();
+  return {
+    mutate: ({ id, title }: Pick<Section, "id" | "title">, options?: MutateOptions) =>
+      mutate({ _tag: "rename", id, title }, options),
+  };
 };
 
 export const useRemoveSection = () => {
-  const invalidate = useInvalidate(queryKeys.sections, queryKeys.items);
-  return useMutation({
-    mutationFn: (id: Section["id"]) => callApi((api) => api.sections.remove({ params: { id } })),
-    onSuccess: invalidate,
-  });
+  const { mutate } = useSectionMutation();
+  return { mutate: (id: Section["id"], options?: MutateOptions) => mutate({ _tag: "remove", id }, options) };
 };
 
-// Shows the new order at once, before the API answers. A failure puts the order back and the
-// error toast says why; either way the list is refetched.
 export const useMoveSection = () => {
-  const queryClient = useQueryClient();
-  const invalidate = useInvalidate(queryKeys.sections);
-  return useMutation({
-    mutationFn: ({ id, position }: Pick<Section, "id" | "position">) =>
-      callApi((api) => api.sections.move({ params: { id }, payload: { position } })),
-    onMutate: async (move) => {
-      // A refetch already in flight would overwrite the move with the old order.
-      await queryClient.cancelQueries({ queryKey: queryKeys.sections });
-      const previous = queryClient.getQueryData<ReadonlyArray<Section>>(queryKeys.sections);
-      queryClient.setQueryData<ReadonlyArray<Section>>(queryKeys.sections, (sections) =>
-        sections === undefined ? sections : movedSections(sections, move),
-      );
-      return { previous };
-    },
-    onError: (_error, _variables, context) => queryClient.setQueryData(queryKeys.sections, context?.previous),
-    onSettled: invalidate,
-  });
+  const { mutate } = useSectionMutation();
+  return {
+    mutate: ({ id, position }: Pick<Section, "id" | "position">, options?: MutateOptions) =>
+      mutate({ _tag: "move", id, position }, options),
+  };
 };
