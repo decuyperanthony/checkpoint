@@ -1,10 +1,12 @@
-import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
+import { Schema } from "effect";
 
-import type { Section } from "@/contract/schemas/Section";
+import type { Item } from "@/contract/schemas/Item";
+import { SectionId, type Section } from "@/contract/schemas/Section";
 import { movedSections } from "@/features/sections/model/moveSection";
 import { callApi } from "@/shared/lib/api";
 import { queryKeys } from "@/shared/lib/queryKeys";
-import { useInvalidate } from "@/shared/lib/useInvalidate";
+import { useOptimisticList } from "@/shared/lib/useOptimisticList";
 
 export const useSections = () =>
   useSuspenseQuery({
@@ -12,49 +14,75 @@ export const useSections = () =>
     queryFn: ({ signal }) => callApi((api) => api.sections.list(), { signal }),
   });
 
+// Every change below shows at once, before the API answers. A failure puts the list back and the
+// error toast says why.
+
+// The new line stands at the end under a temporary id until the API gives its own.
 export const useCreateSection = () => {
-  const invalidate = useInvalidate(queryKeys.sections);
+  const optimistic = useOptimisticList<Section>(queryKeys.sections);
   return useMutation({
+    mutationKey: queryKeys.sections,
     mutationFn: (title: Section["title"]) => callApi((api) => api.sections.create({ payload: { title } })),
-    onSuccess: invalidate,
+    onMutate: async (title) => {
+      const pendingId = Schema.decodeSync(SectionId)(crypto.randomUUID());
+      const context = await optimistic.apply((sections) => [
+        ...sections,
+        { id: pendingId, title, position: sections.length },
+      ]);
+      return { ...context, pendingId };
+    },
+    onSuccess: (created, _variables, context) =>
+      optimistic.replace((sections) =>
+        sections.map((section) => (section.id === context.pendingId ? created : section)),
+      ),
+    onError: (_error, _variables, context) => context?.rollback(),
+    onSettled: optimistic.settle,
   });
 };
 
 export const useRenameSection = () => {
-  const invalidate = useInvalidate(queryKeys.sections);
+  const optimistic = useOptimisticList<Section>(queryKeys.sections);
   return useMutation({
+    mutationKey: queryKeys.sections,
     mutationFn: ({ id, title }: Pick<Section, "id" | "title">) =>
       callApi((api) => api.sections.rename({ params: { id }, payload: { title } })),
-    onSuccess: invalidate,
+    onMutate: ({ id, title }) =>
+      optimistic.apply((sections) => sections.map((section) => (section.id === id ? { ...section, title } : section))),
+    onError: (_error, _variables, context) => context?.rollback(),
+    onSettled: optimistic.settle,
   });
 };
 
+// The line leaves with its stations: the server removes both.
 export const useRemoveSection = () => {
-  const invalidate = useInvalidate(queryKeys.sections, queryKeys.items);
+  const optimistic = useOptimisticList<Section>(queryKeys.sections, queryKeys.items);
+  const optimisticItems = useOptimisticList<Item>(queryKeys.items);
   return useMutation({
+    mutationKey: queryKeys.sections,
     mutationFn: (id: Section["id"]) => callApi((api) => api.sections.remove({ params: { id } })),
-    onSuccess: invalidate,
+    onMutate: async (id) => {
+      const sections = await optimistic.apply((list) => list.filter((section) => section.id !== id));
+      const items = await optimisticItems.apply((list) => list.filter((item) => item.sectionId !== id));
+      return {
+        rollback: () => {
+          sections.rollback();
+          items.rollback();
+        },
+      };
+    },
+    onError: (_error, _variables, context) => context?.rollback(),
+    onSettled: optimistic.settle,
   });
 };
 
-// Shows the new order at once, before the API answers. A failure puts the order back and the
-// error toast says why; either way the list is refetched.
 export const useMoveSection = () => {
-  const queryClient = useQueryClient();
-  const invalidate = useInvalidate(queryKeys.sections);
+  const optimistic = useOptimisticList<Section>(queryKeys.sections);
   return useMutation({
+    mutationKey: queryKeys.sections,
     mutationFn: ({ id, position }: Pick<Section, "id" | "position">) =>
       callApi((api) => api.sections.move({ params: { id }, payload: { position } })),
-    onMutate: async (move) => {
-      // A refetch already in flight would overwrite the move with the old order.
-      await queryClient.cancelQueries({ queryKey: queryKeys.sections });
-      const previous = queryClient.getQueryData<ReadonlyArray<Section>>(queryKeys.sections);
-      queryClient.setQueryData<ReadonlyArray<Section>>(queryKeys.sections, (sections) =>
-        sections === undefined ? sections : movedSections(sections, move),
-      );
-      return { previous };
-    },
-    onError: (_error, _variables, context) => queryClient.setQueryData(queryKeys.sections, context?.previous),
-    onSettled: invalidate,
+    onMutate: (move) => optimistic.apply((sections) => movedSections(sections, move)),
+    onError: (_error, _variables, context) => context?.rollback(),
+    onSettled: optimistic.settle,
   });
 };

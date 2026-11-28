@@ -21,8 +21,11 @@ export const RenameSectionForm = ({ section, onClose }: RenameSectionFormProps) 
   const rename = useRenameSection();
   const form = SectionForm.useForm({ defaultValues: { title: section.title } });
 
-  const save = ({ title }: SectionTitlePayload) =>
-    title === section.title ? onClose() : rename.mutate({ id: section.id, title }, { onSuccess: onClose });
+  // The new title shows at once: the editor closes without waiting for the API.
+  const save = ({ title }: SectionTitlePayload) => {
+    if (title !== section.title) rename.mutate({ id: section.id, title });
+    onClose();
+  };
 
   return (
     <SectionForm form={form} onSubmit={save}>
@@ -36,7 +39,7 @@ export const RenameSectionForm = ({ section, onClose }: RenameSectionFormProps) 
             if (event.key === "Escape") onClose();
           }}
         />
-        <EditActions pending={rename.isPending} onCancel={onClose} />
+        <EditActions onCancel={onClose} />
       </Stack>
     </SectionForm>
   );

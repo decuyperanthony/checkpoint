@@ -105,9 +105,10 @@ By convention:
   when an editor closes ([`useInlineEdit`](../src/shared/lib/useInlineEdit.ts)).
 - **Focus never gets lost.** Closing an editor, a menu or a dialog gives focus back to the button that
   opened it; a modal opened from a menu is told where to return (`returnFocusTo`).
-- **Optimistic where the user expects instant feedback**: `useOptimistic` in a transition that lasts
-  until the change is saved and refetched, so failure rolls back on its own:
-  [`useCheckItem`](../src/features/items/api/items.ts).
+- **Every change is optimistic**: adding, editing, checking, moving and removing show at once in the
+  query cache, a failure puts the list back, and the list is refetched once the last pending change
+  on it settles: [`useOptimisticList`](../src/shared/lib/useOptimisticList.ts), used by
+  [`items.ts`](../src/features/items/api/items.ts).
 - **Data**: `useSuspenseQuery` under a boundary, prefetch what a screen will need
   (`usePrefetchItems`), mutations invalidate the queries they change. Mutation errors reach the user
   in one place, the mutation cache: [`QueryProvider`](../src/shared/ui/QueryProvider/QueryProvider.tsx).

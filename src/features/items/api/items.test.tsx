@@ -8,7 +8,7 @@ import { Section } from "@/contract/schemas/Section";
 import { makeFakeApi } from "@/server/testing/fakeApi";
 import { renderScreen } from "@/shared/testing/renderScreen";
 
-import { useItems, useMoveItem } from "./items";
+import { useCreateItem, useItems, useMoveItem, useRemoveItem, useUpdateItem } from "./items";
 
 const fakeApi = makeFakeApi();
 const fetchSpy = vi.fn<typeof fetch>(fakeApi.fetch);
@@ -100,5 +100,93 @@ describe("useMoveItem", () => {
     await userEvent.click(screen.getByRole("button", { name: "Envoyer le lait au travail" }));
 
     await vi.waitFor(() => expect(stationsOfWork()).toEqual(["Lait", "Rapport"]));
+  });
+});
+
+// The stations of Courses, with buttons that add, rename and remove one.
+const Courses = ({ courses }: { courses: Section }) => {
+  const { data: items } = useItems();
+  const create = useCreateItem();
+  const update = useUpdateItem();
+  const remove = useRemoveItem();
+  const milk = items.find((item) => item.content === "Lait");
+
+  return (
+    <>
+      <ul aria-label="Courses">
+        {items
+          .filter((item) => item.sectionId === courses.id)
+          .map((item) => (
+            <li key={item.id}>{item.content}</li>
+          ))}
+      </ul>
+      <button type="button" onClick={() => create.mutate({ sectionId: courses.id, content: "Pain" })}>
+        Ajouter du pain
+      </button>
+      <button
+        type="button"
+        onClick={() => milk && update.mutate({ id: milk.id, changes: { content: "Lait d'avoine" } })}
+      >
+        Changer le lait
+      </button>
+      <button type="button" onClick={() => milk && remove.mutate(milk.id)}>
+        Retirer le lait
+      </button>
+    </>
+  );
+};
+
+const stationsOfCourses = () =>
+  within(screen.getByRole("list", { name: "Courses" }))
+    .queryAllByRole("listitem")
+    .map((item) => item.textContent);
+
+const answerNever = (method: string) =>
+  fetchSpy.mockImplementation((input, init) =>
+    init?.method === method ? new Promise<Response>(() => undefined) : fakeApi.fetch(input, init),
+  );
+
+const answerNotFound = (method: string) =>
+  fetchSpy.mockImplementation((input, init) =>
+    init?.method === method
+      ? Promise.resolve(new Response(JSON.stringify({ _tag: "SectionNotFound" }), { status: 404 }))
+      : fakeApi.fetch(input, init),
+  );
+
+describe.each([
+  { action: "Ajouter du pain", method: "POST", shown: ["Lait", "Pain"] },
+  { action: "Changer le lait", method: "PATCH", shown: ["Lait d'avoine"] },
+  { action: "Retirer le lait", method: "DELETE", shown: [] },
+])("$action", ({ action, method, shown }) => {
+  it("shows the change at once, before the API answers", async () => {
+    const { courses } = await seed();
+    renderScreen(<Courses courses={courses} />);
+    await screen.findByText("Lait");
+    answerNever(method);
+
+    await userEvent.click(screen.getByRole("button", { name: action }));
+
+    expect(stationsOfCourses()).toEqual(shown);
+  });
+
+  it("puts the line back when the API refuses", async () => {
+    const { courses } = await seed();
+    renderScreen(<Courses courses={courses} />);
+    await screen.findByText("Lait");
+    answerNotFound(method);
+
+    await userEvent.click(screen.getByRole("button", { name: action }));
+
+    await vi.waitFor(() => expect(stationsOfCourses()).toEqual(["Lait"]));
+  });
+
+  it("keeps the change once the API has answered", async () => {
+    const { courses } = await seed();
+    renderScreen(<Courses courses={courses} />);
+    await screen.findByText("Lait");
+
+    await userEvent.click(screen.getByRole("button", { name: action }));
+
+    await vi.waitFor(() => expect(stationsOfCourses()).toEqual(shown));
   });
 });
