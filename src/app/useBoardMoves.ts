@@ -1,4 +1,5 @@
 import { useItems, useMoveItem } from "@/features/items/api/items";
+import { storedPosition } from "@/features/items/model/stationOrder";
 import { useMoveSection, useSections } from "@/features/sections/api/sections";
 import type { Move } from "@/shared/ui/Reorder";
 
@@ -19,7 +20,9 @@ export const useBoardMoves = () => {
     const item = items.find((other) => other.id === id);
     const target = sections.find((other) => other.id === containerId);
     if (item !== undefined && target !== undefined) {
-      moveItem.mutate({ id: item.id, sectionId: target.id, position: index });
+      // The drop counts among the stations as shown, checked ones last.
+      const position = storedPosition(items, { id: item.id, sectionId: target.id, index });
+      moveItem.mutate({ id: item.id, sectionId: target.id, position });
     }
   };
 };

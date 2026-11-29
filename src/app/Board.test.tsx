@@ -169,6 +169,13 @@ describe("Board reordering", () => {
   });
 });
 
+// The stations named, in the order they show.
+const shown = (...names: ReadonlyArray<string>) => {
+  const boxes = screen.getAllByRole("checkbox");
+  const at = (name: string) => boxes.indexOf(screen.getByRole("checkbox", { name }));
+  return names.toSorted((a, b) => at(a) - at(b));
+};
+
 describe("Board items", () => {
   it("adds a station by tapping the dashed station, not only with Enter", async () => {
     renderScreen(<Board />);
@@ -211,6 +218,23 @@ describe("Board items", () => {
     // Same text in two sections: their actions still have distinct names.
     expect(screen.getByRole("button", { name: "Actions de la station Lait sur la ligne Courses" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Actions de la station Lait sur la ligne Travail" })).toBeInTheDocument();
+  });
+
+  it("sends a checked station down after the unchecked ones, and back to its place once unchecked", async () => {
+    renderScreen(<Board />);
+    await addSection("Courses");
+    await addItem("Courses", "Lait");
+    await addItem("Courses", "Pain");
+    await addItem("Courses", "Oeufs");
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "Lait" }));
+    expect(shown("Lait", "Pain", "Oeufs")).toEqual(["Pain", "Oeufs", "Lait"]);
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "Oeufs" }));
+    expect(shown("Lait", "Pain", "Oeufs")).toEqual(["Pain", "Lait", "Oeufs"]);
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "Lait" }));
+    expect(shown("Lait", "Pain", "Oeufs")).toEqual(["Lait", "Pain", "Oeufs"]);
   });
 
   it("checks an item at once, before the API answers, then unchecks it", async () => {
